@@ -12,7 +12,7 @@ it('renews five expired private grants without changing accounts or workspaces; 
   const service=svc.app.demoAccess;
   for(const key of platforms) {
    const registry=service.platformOf(key);
-   await svc.pool.query("INSERT INTO platform.oauth_clients(client_id,display_name,redirect_uris,post_logout_redirect_uris,allow_personal_workspace) VALUES ($1,$2,$3,$3,true)",[registry.clientId,key,['https://'+key+'.demo.africadigitalsynergy.com/']]);
+   await svc.pool.query("INSERT INTO platform.oauth_clients(client_id,display_name,redirect_uris,post_logout_redirect_uris,allow_personal_workspace,self_service_roles) VALUES ($1,$2,$3,$3,true,$4)",[registry.clientId,key,['https://'+key+'.demo.africadigitalsynergy.com/'],registry.personas.filter(p=>p.org==='personal').flatMap(p=>p.roles)]);
    const email='renewal-'+key+'@example.test';
    const original=await service.provisionPrivate({email,platform:key,passwordHash:await hashPassword('Renewal-fixture-password-2026'),operatorRef:'renewal-test'});
    const snapshot=async()=> (await svc.pool.query("SELECT u.password_hash,g.tenants,g.personas,g.demo_set,(SELECT count(*)::int FROM platform.organizations) AS organizations FROM platform.demo_access_grants g JOIN platform.users u ON u.id=g.user_id WHERE g.id=$1",[original.grantId])).rows[0];
