@@ -3,10 +3,10 @@ import { it } from 'node:test';
 import { startService } from './helpers.mjs';
 import { hashPassword } from '../src/security.mjs';
 
-it('renews five expired private grants without changing accounts or workspaces; rejects revoked and disabled access', async () => {
- const platforms=['commerce','tontine','agriculture','education','ventureworks'];
+it('renews all ten expired private product grants without changing accounts or workspaces; rejects revoked and disabled access', async () => {
+ const platforms=['commerce','tontine','agriculture','education','ventureworks','fleet-guard','tourism','logistics','restaurant','morphoo'];
  const env={ADS_ENV:'demo',DEMO_MODE:'1',DEMO_ACCESS_ENABLED:'0',DEMO_ACCESS_PRIVATE_ENABLED:'1'};
- for(const p of platforms) env['DEMO_ACCESS_CHECK_SECRET_'+p.toUpperCase()]='renewal-test-'+ 'x'.repeat(40);
+ for(const p of platforms) env['DEMO_ACCESS_CHECK_SECRET_'+p.replace(/-/g,'_').toUpperCase()]='renewal-test-'+ 'x'.repeat(40);
  const svc=await startService({env});
  try {
   const service=svc.app.demoAccess;
@@ -36,7 +36,7 @@ it('renews five expired private grants without changing accounts or workspaces; 
    await service.revokePrivate({grantId:original.grantId,operatorRef:'renewal-test'});
    await assert.rejects(service.renewPrivate(args),/RENEWAL_NOT_ALLOWED/);
   }
-  assert.equal((await svc.pool.query("SELECT count(*)::int n FROM platform.identity_audit WHERE event_type='demo_access_private_renewed'")).rows[0].n,5);
+  assert.equal((await svc.pool.query("SELECT count(*)::int n FROM platform.identity_audit WHERE event_type='demo_access_private_renewed'")).rows[0].n,platforms.length);
   assert.equal(svc.mailer.outbox.length,0);
  } finally { await svc.stop(); }
 });
