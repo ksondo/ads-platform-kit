@@ -22,6 +22,8 @@ it('renews all ten expired private product grants without changing accounts or w
    assert.equal((await svc.pool.query('SELECT status FROM platform.demo_access_grants WHERE id=$1',[original.grantId])).rows[0].status,'expired');
    const args={grantId:original.grantId,email,operatorRef:'renewal-test',apply:'yes'};
    await assert.rejects(service.renewPrivate({...args,apply:'no'}),/EXPLICIT_APPLY/);
+   await assert.rejects(service.renewPrivate({...args,operatorRef:undefined}),/INPUT_INVALID/);
+   await assert.rejects(service.renewPrivate({...args,operatorRef:{}}),/INPUT_INVALID/);
    await assert.rejects(service.renewPrivate({...args,email:'other@example.test'}),/NOT_FOUND/);
    const renewed=await service.renewPrivate(args);
    const remaining=new Date(renewed.expiresAt)-Date.now();
