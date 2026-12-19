@@ -432,7 +432,7 @@ export function createDemoAccess({ pool, config, mailer, audit, log = console, p
     if (apply !== 'yes') fail(400, 'PRIVATE_VISITOR_EXPLICIT_APPLY_REQUIRED');
     if (!config.demo.enabled || !settings.privateEnabled || settings.publicEnabled) fail(403, 'PRIVATE_VISITOR_MODE_REQUIRED');
     const normalized = normalizeEmail(email);
-    if (!UUID.test(String(grantId)) || !isEmail(normalized) ||
+    if (typeof operatorRef !== 'string' || !UUID.test(String(grantId)) || !isEmail(normalized) ||
         !/^[A-Za-z0-9][A-Za-z0-9 ._:@/-]{2,119}$/.test(String(operatorRef))) fail(400, 'PRIVATE_VISITOR_INPUT_INVALID');
     return withTransaction(pool, async c => {
       const grant = (await c.query('SELECT * FROM platform.demo_access_grants WHERE id=$1 AND email=$2 FOR UPDATE', [grantId, normalized])).rows[0];
