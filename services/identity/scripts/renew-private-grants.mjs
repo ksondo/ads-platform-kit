@@ -18,6 +18,7 @@ try {
  if(!account) throw Error('ACCOUNT_NOT_FOUND');
  const grants=(await pool.query('SELECT id,platform,tenants,personas,demo_set FROM platform.demo_access_grants WHERE user_id=$1 AND platform=ANY($2::text[])',[account.id,platforms])).rows;
  assert.equal(grants.length,platforms.length,'exactly one existing grant per approved product required');
+ assert.deepEqual(grants.map(g=>g.platform).sort(),[...platforms].sort(),'each explicitly requested product must have exactly one existing grant');
  await receipt.writeFile(JSON.stringify({startedAt:new Date().toISOString(),platforms})+'\n'); await receipt.sync();
  for(const grant of grants) {
   const result=await service.renewPrivate({grantId:grant.id,email:args['--email'],operatorRef:args['--operator-ref'],apply:args['--apply']});
