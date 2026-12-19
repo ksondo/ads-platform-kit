@@ -340,8 +340,8 @@ export function createDemoAccess({ pool, config, mailer, audit, log = console, p
 
   // Canonical activation used by invitation acceptance and the private operator command.
   // Identity authentication remains in accounts/OAuth; this only assigns the approved grant.
-  async function activateGrant(c, grant, p, account, { grantedBy = null, days = settings.grantDays } = {}) {
-    if (grant.status !== 'awaiting_activation') fail(400, 'INVITATION_INVALID');
+  async function activateGrant(c, grant, p, account, { grantedBy = null, days = settings.grantDays, renewal = false } = {}) {
+    if (grant.status !== (renewal ? 'expired' : 'awaiting_activation')) fail(400, 'INVITATION_INVALID');
     const tenants = grant.tenants ?? {};
     const allowed = new Set(grant.personas ?? []);
     for (const org of p.orgs) {
@@ -423,6 +423,44 @@ export function createDemoAccess({ pool, config, mailer, audit, log = console, p
     if (!UUID.test(String(userId))) fail(400, 'PRIVATE_VISITOR_INPUT_INVALID');
     if (!['tourism', 'logistics', 'restaurant', 'morphoo'].includes(platform)) fail(400, 'PRIVATE_VISITOR_PLATFORM_NOT_SUPPORTED');
     return provisionPrivate({ email, operatorRef, platform }, userId);
+  }
+
+
+  // Operator-only renewal: keep the existing account, approved personas and organizations.
+  // It is deliberately absent from HTTP routers and never creates a password or sends mail.
+  async function renewPrivate({ grantId, email, operatorRef, apply }) {
+    if (apply !== 'yes') fail(400, 'PRIVATE_VISITOR_EXPLICIT_APPLY_REQUIRED');
+    if (!config.demo.enabled || !settings.privateEnabled || settings.publicEnabled) fail(403, 'PRIVATE_VISITOR_MODE_REQUIRED');
+    const normalized = normalizeEmail(email);
+    if (typeof operatorRef !== 'string' || !UUID.test(String(grantId)) || !isEmail(normalized) ||
+        !/^[A-Za-z0-9][A-Za-z0-9 ._:@/-]{2,119}$/.test(String(operatorRef))) fail(400, 'PRIVATE_VISITOR_INPUT_INVALID');
+    return withTransaction(pool, async c => {
+      const grant = (await c.query('SELECT * FROM platform.demo_access_grants WHERE id=$1 AND email=$2 FOR UPDATE', [grantId, normalized])).rows[0];
+      if (!grant) fail(404, 'PRIVATE_VISITOR_GRANT_NOT_FOUND');
+      if (grant.revoked_at || !['active','expired'].includes(grant.status)) fail(409, 'PRIVATE_VISITOR_RENEWAL_NOT_ALLOWED');
+      const account = (await c.query('SELECT id,email,status,is_demo FROM platform.users WHERE id=$1 AND email=$2 FOR UPDATE', [grant.user_id, normalized])).rows[0];
+      if (!account || account.status !== 'active' || account.is_demo) fail(409, 'PRIVATE_VISITOR_ACCOUNT_NOT_ELIGIBLE');
+      const p = platformOf(grant.platform);
+      if (!p || !PRIVATE_VISITOR_PLATFORMS.has(p.key) || p.clientId !== grant.client_id) fail(409, 'PRIVATE_VISITOR_PERSONA_REGISTRY_INVALID');
+      const allowed = new Set(visitorPersonaKeys(p));
+      if (!Array.isArray(grant.personas) || !grant.personas.length || grant.personas.some(key => !allowed.has(key)) ||
+          p.orgs.some(org => !UUID.test(String(grant.tenants?.[org.key])))) fail(409, 'PRIVATE_VISITOR_PERSONA_REGISTRY_INVALID');
+      if (!(await c.query("SELECT 1 FROM platform.oauth_clients WHERE client_id=$1 AND status='active'", [p.clientId])).rowCount) fail(409, 'PRIVATE_VISITOR_CLIENT_NOT_READY');
+      if (grant.status === 'active') {
+        if (!grant.expires_at || new Date(grant.expires_at) <= new Date()) fail(409, 'PRIVATE_VISITOR_RENEWAL_REQUIRES_EXPIRED_GRANT');
+        return { grantId, platform:p.key, expiresAt:new Date(grant.expires_at).toISOString(), duplicate:true };
+      }
+      if (!grant.expires_at || new Date(grant.expires_at) > new Date()) fail(409, 'PRIVATE_VISITOR_RENEWAL_REQUIRES_EXPIRED_GRANT');
+      if (p.personas.some(persona => grant.personas.includes(persona.key) && persona.org === 'personal')) {
+        const personal = await c.query("SELECT 1 FROM platform.memberships m JOIN platform.tenants t ON t.id=m.tenant_id JOIN platform.organizations o ON o.id=t.organization_id WHERE m.user_id=$1 AND o.kind='personal' LIMIT 1", [account.id]);
+        if (!personal.rowCount) fail(409, 'PRIVATE_VISITOR_EXISTING_WORKSPACE_REQUIRED');
+      }
+      await activateGrant(c, grant, p, account, { days:30, renewal:true });
+      await audit('demo_access_private_renewed', { userId:account.id, outcome:'allowed', reason:'operator_cli', clientId:p.clientId,
+        metadata:{ grant_id:grant.id, platform:p.key, operator_ref:operatorRef, previous_expires_at:new Date(grant.expires_at).toISOString(), days:30, existing_workspaces:true } }, c);
+      const renewed = (await c.query('SELECT expires_at FROM platform.demo_access_grants WHERE id=$1', [grant.id])).rows[0];
+      return { grantId:grant.id, platform:p.key, expiresAt:new Date(renewed.expires_at).toISOString(), duplicate:false };
+    });
   }
 
   async function revokePrivate({ grantId, operatorRef }) {
@@ -566,7 +604,7 @@ export function createDemoAccess({ pool, config, mailer, audit, log = console, p
 
   return {
     enabled: settings.enabled, isDemoInvitation, registry, platformOf, submitRequest, adminOf, approve, reject, resend, revoke, onInvitationAccepted,
-    checkSecret, checkGrant, housekeeping, processOutbox, overview, detail, auditLog, allowedOrigin, provisionPrivate, assignPrivate, revokePrivate,
+    checkSecret, checkGrant, housekeeping, processOutbox, overview, detail, auditLog, allowedOrigin, provisionPrivate, assignPrivate, renewPrivate, revokePrivate,
   };
 }
 
