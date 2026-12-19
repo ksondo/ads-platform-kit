@@ -5,7 +5,7 @@ import { loadConfig } from '../src/config.mjs';
 import { privateVisitorService, protectedCredentialsPath } from '../src/private-demo-visitor.mjs';
 
 const args=Object.fromEntries(process.argv.slice(2).reduce((pairs,value,index,all)=>index%2?pairs:[...pairs,[value,all[index+1]]],[]));
-const allowed=new Set(['commerce','tontine','agriculture','education','ventureworks']);
+const allowed=new Set(['commerce','tontine','agriculture','education','ventureworks','fleet-guard','tourism','logistics','restaurant','morphoo']);
 const platforms=(args['--platforms']??'').split(',').filter(Boolean);
 if(args['--apply']!=='yes'||!platforms.length||new Set(platforms).size!==platforms.length||platforms.some(p=>!allowed.has(p))) throw Error('EXPLICIT_APPROVED_PLATFORMS_REQUIRED');
 const config=loadConfig();
